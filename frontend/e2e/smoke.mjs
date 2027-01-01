@@ -26,6 +26,15 @@ try {
   await page.goto(BASE_URL);
   await page.waitForURL('**/measurement');
 
+  step('first-visit onboarding closes and stays closed');
+  const onboarding = page.locator('.onboard-backdrop');
+  await onboarding.waitFor({ timeout: 10000 });
+  await onboarding.locator('button.ghost').click();
+  await onboarding.waitFor({ state: 'detached' });
+  await page.reload();
+  await page.locator('.topbar').waitFor();
+  if (await onboarding.count()) await fail('onboarding came back after it was dismissed');
+
   step('FaceMesh loads in the production bundle');
   await page.waitForFunction(() => typeof window.FaceMesh === 'function', null, { timeout: 30000 });
 
@@ -59,6 +68,13 @@ try {
   await page.locator('.recharts-surface').first().waitFor({ timeout: 20000 })
     .catch(async () => fail('no recharts chart rendered on /summary'));
   console.log(`  charts: ${await page.locator('.recharts-surface').count()}`);
+
+  step('language switch reloads server text in the chosen language');
+  await page.locator('.lang-toggle').click();
+  await page.waitForFunction(
+    () => !/[가-힣]/.test(document.querySelector('.page')?.innerText || '가'), null, { timeout: 10000 }
+  ).catch(async () => fail('Korean text left on the English summary page'));
+  await page.locator('.lang-toggle').click();
 
   step('lifestyle page loads data');
   await page.goto(`${BASE_URL}/lifestyle`);

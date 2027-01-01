@@ -45,11 +45,33 @@ def test_face_landmarks_detected_on_every_frame(face_image):
     from models.rppg_estimator import RPPGEstimator
 
     frames = _pulse_frames(face_image)
-    ppg, quality = RPPGEstimator().extract_signal(frames, FRAME_RATE)
+    sig = RPPGEstimator().extract_signal(frames, FRAME_RATE)
 
-    assert quality == pytest.approx(1.0)
-    assert len(ppg) == len(frames)
-    assert np.all(np.isfinite(ppg))
+    assert sig["frame_ratio"] == pytest.approx(1.0)
+    assert sig["fs"] == FRAME_RATE
+    assert len(sig["ppg"]) == len(frames)
+    assert np.all(np.isfinite(sig["ppg"]))
+
+
+def test_real_timestamps_correct_the_sampling_rate(monkeypatch):
+    """명목 30fps로 보냈지만 실제로는 20fps로 찍힌 측정도 심박을 맞게 복원해야 함."""
+    from models.rppg_estimator import RPPGEstimator
+
+    est = RPPGEstimator()
+    fps, bpm = 20.0, 72.0
+    ts = np.arange(200) / fps
+    pulse = np.sin(2 * np.pi * (bpm / 60.0) * ts)
+    colors = np.array([150.0, 120.0, 100.0]) * (1 + np.outer(pulse, [0.005, 0.02, 0.003]))
+    rows = iter(colors)
+    monkeypatch.setattr(est, "_extract_forehead_rgb", lambda *_: next(rows))
+
+    frames = [np.zeros((8, 8, 3), dtype=np.uint8)] * len(ts)
+    sig = est.extract_signal(frames, FRAME_RATE, timestamps=(ts + 1234.5).tolist())
+    features = est.extract_features(sig["ppg"], sig["fs"])
+
+    assert sig["fs"] == fps
+    assert len(sig["ppg"]) == len(ts)
+    assert features["heart_rate"] == pytest.approx(bpm, abs=2)
 
 
 def test_research_scaler_parsing(tmp_path):
@@ -102,6 +124,8 @@ def test_full_measurement_flow(client, headers, face_image):
     assert 90 <= data["bp_systolic"] <= 180
     assert 60 <= data["bp_diastolic"] <= 120
     assert data["bp_diastolic"] < data["bp_systolic"]
+    assert data["heart_rate"] == pytest.approx(72, abs=4)
+    assert data["flags"]["hrv_available"] is False
 
     result = client.get(f"/api/measurement/result/{data['measurement_id']}", headers=headers)
     assert result.status_code == 200

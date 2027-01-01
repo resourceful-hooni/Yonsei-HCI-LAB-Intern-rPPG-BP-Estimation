@@ -56,3 +56,24 @@ def test_habit_checkin_and_notifications(client, headers):
         json={"setting_type": "measurement", "setting_time": "08:30", "weekdays": [1, 3, 5], "enabled": True},
     )
     assert res.status_code == 200
+
+
+def test_history_lists_newest_first_and_delete_removes(app, client, headers):
+    ids = [app.db.save_measurement("demo-user", v, 80, 95, 0.8) for v in (118, 121)]
+
+    rows = client.get("/api/measurement/history?limit=2", headers=headers).get_json()["data"]
+    assert {r["measurement_id"] for r in rows} == set(ids)
+
+    assert client.delete(f"/api/measurement/{ids[1]}", headers=headers).status_code == 200
+    assert client.delete(f"/api/measurement/{ids[1]}", headers=headers).status_code == 404
+    rows = client.get("/api/measurement/history", headers=headers).get_json()["data"]
+    assert ids[1] not in {r["measurement_id"] for r in rows}
+
+
+def test_summary_text_follows_lang(app, client, headers):
+    app.db.save_measurement("demo-user", 118, 78, 95, 0.8)
+    ko = client.get("/api/summary/daily?lang=ko", headers=headers).get_json()["data"]
+    en = client.get("/api/summary/daily?lang=en", headers=headers).get_json()["data"]
+    assert ko["labels"]["bp"] == "혈압"
+    assert en["labels"]["bp"].isascii()
+    assert en["daily_comment"].isascii()

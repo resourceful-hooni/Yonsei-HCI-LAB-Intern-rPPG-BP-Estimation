@@ -131,7 +131,7 @@
 ## 5) 배포 반영 사항
 
 ### 5.1 서버 반영 경로
-- 서버: `ubuntu@168.107.10.60`
+- 서버: `ubuntu@<HOST>`
 - 대상 소스: `/home/ubuntu/Yonsei-HCI-LAB-Intern-rPPG-BP-Estimation/Web/visi-vital/frontend/src`
 - 임시 업로드: `/tmp/vv_upload/src`
 
