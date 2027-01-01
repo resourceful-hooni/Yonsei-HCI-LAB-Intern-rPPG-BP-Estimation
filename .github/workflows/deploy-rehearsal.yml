@@ -1,0 +1,29 @@
+name: Deploy rehearsal
+
+# Runs the real deploy steps against a throw-away server inside the runner:
+# failed build, failed start with rollback, good deploy. No secrets, no real server.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'deploy/**'
+      - 'scripts/**'
+      - 'backend/requirements.txt'
+      - 'backend/app.py'
+      - 'backend/config.py'
+      - 'frontend/package.json'
+      - 'frontend/package-lock.json'
+      - 'frontend/vite.config.js'
+      - '.github/workflows/deploy-rehearsal.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: shellcheck -S warning scripts/*.sh deploy/*.sh
+      - run: bash deploy/rehearsal.sh

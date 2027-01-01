@@ -1,0 +1,4 @@
+# 서버(리눅스)에서 실행되는 파일은 윈도우에서 받아도 LF 유지
+*.sh text eol=lf
+*.Dockerfile text eol=lf
+*.dockerignore text eol=lf

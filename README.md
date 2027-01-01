@@ -92,7 +92,7 @@ python backend/tests/test_signal_pipeline.py
 
 가장 쉬운 방법은 **GitHub Actions**입니다:
 - 1‑클릭: GitHub → Actions → **"Deploy (server)"** → *Run workflow*
-- `main`에 병합해도 자동 배포되지 않습니다. 처음 배포하기 전에 서버 준비 사항을 확인하세요.
+- `main`에 병합해도 자동 배포되지 않습니다. `check`로 서버를 점검한 뒤 `deploy`를 실행합니다.
 - 워크플로우: [.github/workflows/deploy.yml](.github/workflows/deploy.yml) · 수동 스크립트: [scripts/deploy.sh](scripts/deploy.sh)
 
 전체 절차·필요 Secrets·롤백·연구 모델 활성화는 **[docs/DEPLOY.md](docs/DEPLOY.md)** 참고.

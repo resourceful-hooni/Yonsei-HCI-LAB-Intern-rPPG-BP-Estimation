@@ -1,27 +1,25 @@
 name: Deploy (server)
 
 # Manual only (Actions tab → Run workflow); merging to main never deploys.
-# Syncs application source to the server over SSH and rebuilds the Docker
-# containers. Infra files (Dockerfile / requirements.txt / docker-compose.yml /
-# nginx / caddy) are NOT synced. The server images must match the current code
-# first (Node >= 20.19, Python 3.12, current requirements.txt, libegl1 and
-# libgles2), see docs/DEPLOY.md, section 2.
+#   check   read-only report of the server, changes nothing
+#   deploy  back up → build → test → switch, falls back to the old version on failure
+# The steps are in scripts/deploy.sh and scripts/remote_deploy.sh. See docs/DEPLOY.md.
 #
 # Required repository secrets (Settings → Secrets and variables → Actions):
 #   DEPLOY_SSH_KEY   private SSH key (the ubuntu@server key), full PEM contents
 #   DEPLOY_HOST      server host/IP (e.g. 203.0.113.10)
 #   DEPLOY_USER      ssh user (e.g. ubuntu)
-#   DEPLOY_APP_DIR   app dir (e.g. /home/ubuntu/Yonsei-HCI-LAB-Intern-rPPG-BP-Estimation/Web/visi-vital)
+#   DEPLOY_APP_DIR   app dir on the server
 #   HEALTHCHECK_URL  (optional) e.g. https://yonseihci.kro.kr/api/health
 
 on:
   workflow_dispatch:
     inputs:
-      server_ready:
-        description: "서버의 Dockerfile · requirements.txt를 현재 코드에 맞췄습니다 (docs/DEPLOY.md 2절)"
-        type: boolean
-        required: true
-        default: false
+      mode:
+        description: "check = 서버 점검만 · deploy = 실제 배포"
+        type: choice
+        options: [check, deploy]
+        default: check
 
 permissions:
   contents: read
@@ -33,64 +31,34 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - name: Require server prerequisites
-        if: ${{ !inputs.server_ready }}
-        run: |
-          echo "::error::서버 준비가 확인되지 않아 배포하지 않았습니다. docs/DEPLOY.md 2절을 먼저 확인하세요."
-          exit 1
-
       - uses: actions/checkout@v7
 
       - name: Prepare SSH key
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
         run: |
+          [ -n "$HOST" ] || { echo "::error::DEPLOY_HOST가 등록돼 있지 않습니다."; exit 1; }
+          [ -n "$SSH_KEY" ] || { echo "::error::DEPLOY_SSH_KEY가 등록돼 있지 않습니다."; exit 1; }
           install -m 700 -d ~/.ssh
-          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -H "${{ secrets.DEPLOY_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null || true
+          (umask 077; printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key)
+          ssh-keygen -y -P '' -f ~/.ssh/deploy_key >/dev/null 2>&1 \
+            || { echo "::error::DEPLOY_SSH_KEY가 올바른 개인키가 아니거나 암호가 걸려 있습니다."; exit 1; }
 
-      - name: Sync app source to server
+      - name: Run
         env:
+          MODE: ${{ inputs.mode }}
           HOST: ${{ secrets.DEPLOY_HOST }}
-          USER: ${{ secrets.DEPLOY_USER }}
-          APP: ${{ secrets.DEPLOY_APP_DIR }}
+          REMOTE_USER: ${{ secrets.DEPLOY_USER }}
+          APP_DIR: ${{ secrets.DEPLOY_APP_DIR }}
+          HEALTHCHECK_URL: ${{ secrets.HEALTHCHECK_URL }}
         run: |
-          SSH="ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new"
-          # Frontend React source (the container runs `npm run build` on rebuild).
-          rsync -az --exclude '__pycache__' -e "$SSH" \
-            frontend/src/ "$USER@$HOST:$APP/frontend/src/"
-          # PWA assets (manifest, service worker, icons).
-          rsync -az -e "$SSH" \
-            frontend/public/ "$USER@$HOST:$APP/frontend/public/"
-          # Vite entry/config and dependency manifests (the build needs all of them).
-          rsync -az -e "$SSH" \
-            frontend/index.html frontend/vite.config.js \
-            frontend/package.json frontend/package-lock.json "$USER@$HOST:$APP/frontend/"
-          # Backend Python source only (no Dockerfile/requirements — infra is manual).
-          rsync -az --exclude '__pycache__' --exclude '*.db' -e "$SSH" \
-            backend/models backend/routes backend/utils backend/database backend/config.py backend/app.py \
-            "$USER@$HOST:$APP/backend/"
+          export KEY="$HOME/.ssh/deploy_key" SERVER="${REMOTE_USER:-ubuntu}@$HOST"
+          [ -z "$APP_DIR" ] || export APP="$APP_DIR"
+          bash scripts/deploy.sh "$MODE"
 
-      - name: Rebuild & restart containers
-        env:
-          HOST: ${{ secrets.DEPLOY_HOST }}
-          USER: ${{ secrets.DEPLOY_USER }}
-          APP: ${{ secrets.DEPLOY_APP_DIR }}
-        run: |
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new "$USER@$HOST" \
-            "cd '$APP' \
-             && docker compose build frontend backend \
-             && docker compose up -d \
-             && docker ps --format '{{.Names}}\t{{.Status}}'"
-
-      - name: Health check
-        env:
-          URL: ${{ secrets.HEALTHCHECK_URL }}
-        run: |
-          URL="${URL:-https://yonseihci.kro.kr/api/health}"
-          # Backend loads TensorFlow on boot (~60s) — be patient (~90s).
-          for i in $(seq 1 18); do
-            if curl -fsS --max-time 10 "$URL"; then echo; echo "health OK"; exit 0; fi
-            echo "waiting for service... ($i/18)"; sleep 5
-          done
-          echo "health check failed"; exit 1
+      - name: Remove SSH key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
