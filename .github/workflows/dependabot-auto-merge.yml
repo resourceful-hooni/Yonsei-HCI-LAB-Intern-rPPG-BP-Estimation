@@ -1,7 +1,9 @@
 name: Dependabot Auto Merge
 
 on:
-  pull_request_target:
+  # 공개 저장소에서는 GitHub이 pull_request_target을 기본 차단함(2026-12-07부터 startup_failure).
+  # pull_request + 아래 permissions가 GitHub 공식 문서의 Dependabot 자동화 방식
+  pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
 
 permissions:
@@ -10,22 +12,31 @@ permissions:
 
 jobs:
   dependabot-automerge:
-    if: github.actor == 'dependabot[bot]'
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - name: Fetch Dependabot metadata
         id: metadata
-        uses: dependabot/fetch-metadata@v2
+        uses: dependabot/fetch-metadata@v3
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Enable auto-merge for semver updates (patch/minor/major)
+      # major 업데이트(react 19, react-router 7 등)는 빌드만 통과해도 런타임에서 깨질 수 있어 수동 검토로 남김
+      - name: Enable auto-merge for patch/minor updates
         if: >-
-          startsWith(steps.metadata.outputs.update-type, 'version-update:semver-patch') ||
-          startsWith(steps.metadata.outputs.update-type, 'version-update:semver-minor') ||
-          startsWith(steps.metadata.outputs.update-type, 'version-update:semver-major')
-        uses: peter-evans/enable-pull-request-automerge@v3
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          pull-request-number: ${{ github.event.pull_request.number }}
-          merge-method: squash
+          steps.metadata.outputs.update-type == 'version-update:semver-patch' ||
+          steps.metadata.outputs.update-type == 'version-update:semver-minor'
+        run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Label major updates for manual review
+        if: steps.metadata.outputs.update-type == 'version-update:semver-major'
+        run: |
+          gh label create "major-update" --color "d93f0b" --description "Major version bump - review manually" --force
+          gh pr edit "$PR_URL" --add-label "major-update"
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}

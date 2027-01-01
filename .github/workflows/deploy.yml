@@ -1,32 +1,30 @@
 name: Deploy (server)
 
-# One-click (Actions tab → Run workflow) or automatic on push to main when app
-# source changes. Syncs application source to the Oracle server over SSH and
-# rebuilds the Docker containers. Infra files (Dockerfile / requirements.txt /
-# docker-compose.yml / nginx / caddy) are intentionally NOT synced — those are
-# managed manually on the server. See docs/DEPLOY.md.
+# Manual only (Actions tab → Run workflow); merging to main never deploys.
+# Syncs application source to the server over SSH and rebuilds the Docker
+# containers. Infra files (Dockerfile / requirements.txt / docker-compose.yml /
+# nginx / caddy) are NOT synced. The server images must match the current code
+# first (Node >= 20.19, Python 3.12, current requirements.txt, libegl1 and
+# libgles2), see docs/DEPLOY.md, section 2.
 #
 # Required repository secrets (Settings → Secrets and variables → Actions):
 #   DEPLOY_SSH_KEY   private SSH key (the ubuntu@server key), full PEM contents
-#   DEPLOY_HOST      server host/IP (e.g. 168.107.10.60)
+#   DEPLOY_HOST      server host/IP (e.g. 203.0.113.10)
 #   DEPLOY_USER      ssh user (e.g. ubuntu)
 #   DEPLOY_APP_DIR   app dir (e.g. /home/ubuntu/Yonsei-HCI-LAB-Intern-rPPG-BP-Estimation/Web/visi-vital)
 #   HEALTHCHECK_URL  (optional) e.g. https://yonseihci.kro.kr/api/health
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'frontend/src/**'
-      - 'frontend/public/**'
-      - 'backend/models/**'
-      - 'backend/routes/**'
-      - 'backend/utils/**'
-      - 'backend/database/**'
-      - 'backend/config.py'
-      - 'backend/app.py'
-      - '.github/workflows/deploy.yml'
+    inputs:
+      server_ready:
+        description: "서버의 Dockerfile · requirements.txt를 현재 코드에 맞췄습니다 (docs/DEPLOY.md 2절)"
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
 
 concurrency:
   group: deploy-prod
@@ -36,7 +34,13 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Require server prerequisites
+        if: ${{ !inputs.server_ready }}
+        run: |
+          echo "::error::서버 준비가 확인되지 않아 배포하지 않았습니다. docs/DEPLOY.md 2절을 먼저 확인하세요."
+          exit 1
+
+      - uses: actions/checkout@v7
 
       - name: Prepare SSH key
         run: |
@@ -55,12 +59,12 @@ jobs:
           # Frontend React source (the container runs `npm run build` on rebuild).
           rsync -az --exclude '__pycache__' -e "$SSH" \
             frontend/src/ "$USER@$HOST:$APP/frontend/src/"
-          # PWA assets (manifest, index.html, service worker, icons).
+          # PWA assets (manifest, service worker, icons).
           rsync -az -e "$SSH" \
             frontend/public/ "$USER@$HOST:$APP/frontend/public/"
-          # Keep dependency manifests in sync (drift here breaks the build, e.g.
-          # a missing react-helmet that the source imports).
+          # Vite entry/config and dependency manifests (the build needs all of them).
           rsync -az -e "$SSH" \
+            frontend/index.html frontend/vite.config.js \
             frontend/package.json frontend/package-lock.json "$USER@$HOST:$APP/frontend/"
           # Backend Python source only (no Dockerfile/requirements — infra is manual).
           rsync -az --exclude '__pycache__' --exclude '*.db' -e "$SSH" \
@@ -75,7 +79,6 @@ jobs:
         run: |
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new "$USER@$HOST" \
             "cd '$APP' \
-             && (grep -q -- '--legacy-peer-deps' frontend/Dockerfile || sed -i 's/^RUN npm install\$/RUN npm install --legacy-peer-deps/' frontend/Dockerfile) \
              && docker compose build frontend backend \
              && docker compose up -d \
              && docker ps --format '{{.Names}}\t{{.Status}}'"

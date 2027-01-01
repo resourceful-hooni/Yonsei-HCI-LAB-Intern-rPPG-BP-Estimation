@@ -113,6 +113,14 @@ def test_nan_inputs_do_not_crash():
     assert np.isfinite(hr)
 
 
+def test_resample_uniform_keeps_sample_count_on_uniform_input():
+    t = np.arange(300) / 30.0
+    x = np.sin(t)
+    out = resample_uniform(x, t, 30.0)
+    assert len(out) == len(x)
+    assert np.allclose(out, x)
+
+
 def test_resample_uniform_recovers_hr_from_jittered_timing():
     fs_nominal, hr_true = 30.0, 70.0
     rgb, t = synth_rgb(hr_true, fs_nominal, 12, noise=0.005, seed=6)
@@ -152,6 +160,7 @@ def _run():
         ("POS recovers HR (noisy)", test_pos_recovers_hr_noisy),
         ("SNR orders clean>noisy", test_snr_orders_clean_above_noise),
         ("NaN/Inf inputs safe", test_nan_inputs_do_not_crash),
+        ("resample keeps sample count", test_resample_uniform_keeps_sample_count_on_uniform_input),
         ("resample fixes jittered fps", test_resample_uniform_recovers_hr_from_jittered_timing),
         ("POS vs CHROM regression", test_pos_vs_chrom_regression),
     ]

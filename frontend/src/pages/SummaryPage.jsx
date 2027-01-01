@@ -22,7 +22,7 @@ function SummaryPage() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.allSettled([fetchDailySummary('demo-user'), fetchTrends('demo-user', 7), fetchHistory(10)])
+    Promise.allSettled([fetchDailySummary('demo-user'), fetchTrends('demo-user', trendDays), fetchHistory(10)])
       .then(([dailyRes, trendRes, histRes]) => {
         if (cancelled) return;
 
@@ -50,7 +50,8 @@ function SummaryPage() {
           } catch (_) { cached = null; }
           if (cached?.daily) {
             setDaily(cached.daily);
-            setTrends(cached.trends || {});
+            // Keep trends that were just fetched; use the cache only if that request failed too.
+            if (trendRes.status !== 'fulfilled') setTrends(cached.trends || {});
             setStale(true);
           } else {
             setError(dailyRes.reason?.message || t('sp_loading'));

@@ -213,7 +213,8 @@ def resample_uniform(values: np.ndarray, timestamps, fs_target: float) -> np.nda
     duration = float(t[-1])
     if duration <= 0:
         return values
-    n = max(2, int(round(duration * fs_target)))
+    # Both endpoints are on the grid, so N samples span (N-1)/fs seconds.
+    n = max(2, int(round(duration * fs_target)) + 1)
     grid = np.linspace(0.0, duration, n)
 
     if values.ndim == 1:

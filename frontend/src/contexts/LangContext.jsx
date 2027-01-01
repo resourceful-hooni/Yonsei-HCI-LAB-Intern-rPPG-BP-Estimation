@@ -37,7 +37,13 @@ export function LangProvider({ children }) {
     return str;
   };
 
-  const toggle = () => setLang((prev) => (prev === 'ko' ? 'en' : 'ko'));
+  const toggle = () => {
+    const next = lang === 'ko' ? 'en' : 'ko';
+    // Save before re-rendering: pages refetch on `lang` and apiService reads the
+    // stored value, and child effects run before this provider's own effect.
+    try { localStorage.setItem(LANG_KEY, next); } catch (_) { /* ignore */ }
+    setLang(next);
+  };
 
   return (
     <LangContext.Provider value={{ lang, t, toggle }}>

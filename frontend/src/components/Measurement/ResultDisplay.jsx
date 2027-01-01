@@ -96,15 +96,18 @@ function ResultDisplay({ result, onRetry }) {
       <p className="subtitle">
         {t('res_bp_source')}: {result.bp_source === 'research_model' ? t('res_bp_src_main') : t('res_bp_src_fallback')}
       </p>
-      <div style={{ marginTop: 8, marginBottom: 8 }}>
-        <img
-          src="/images/ms_tcn_predictions.png"
-          alt={t('res_img_alt')}
-          style={{ width: '100%', borderRadius: 10, border: '1px solid #e2e8f0' }}
-          onError={(e) => { e.currentTarget.style.display = 'none'; }}
-        />
-        <small style={{ display: 'block', textAlign: 'center', marginTop: 4, opacity: 0.6 }}>{t('res_img_caption')}</small>
-      </div>
+      {/* The training graph describes the research model, so show it only when that model ran. */}
+      {result.bp_source === 'research_model' && (
+        <div style={{ marginTop: 8, marginBottom: 8 }}>
+          <img
+            src="/images/ms_tcn_predictions.png"
+            alt={t('res_img_alt')}
+            style={{ width: '100%', borderRadius: 10, border: '1px solid #e2e8f0' }}
+            onError={(e) => { e.currentTarget.style.display = 'none'; }}
+          />
+          <small style={{ display: 'block', textAlign: 'center', marginTop: 4, opacity: 0.6 }}>{t('res_img_caption')}</small>
+        </div>
+      )}
       <p className="subtitle">{t('res_glucose_source')}</p>
 
       <div className="card" style={{ marginTop: 12, background: 'var(--surface-2)' }}>

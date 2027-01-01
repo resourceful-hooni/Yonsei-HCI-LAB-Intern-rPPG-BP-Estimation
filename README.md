@@ -27,23 +27,29 @@ rPPG 기반 비접촉 건강 모니터링(혈압/혈당 참고값) 웹앱입니�
 
 ## 2) 기술 스택
 
-- Backend: Flask, SQLite, NumPy, SciPy, OpenCV, TensorFlow
-- Frontend: React, Recharts, MediaPipe FaceMesh
-- 환경: Windows 기준 개발/검증
+- Backend: Python 3.12+, Flask 3, SQLite, NumPy 2, SciPy, OpenCV, MediaPipe Tasks(FaceLandmarker), TensorFlow(선택)
+- Frontend: Node.js 20.19+, React 19, Vite, React Router 7, Recharts 3, MediaPipe FaceMesh
+- 환경: Windows 기준 개발/검증 (CI는 Windows + Ubuntu에서 테스트)
 
 ## 3) 실행 방법
 
 ### Backend
 1. [backend](backend) 이동
-2. 가상환경 생성/활성화
+2. Python 3.12 이상으로 가상환경 생성/활성화 (`py -3.12 -m venv .venv`)
 3. `pip install -r requirements.txt`
+	- 연구용 BP 모델(`RESEARCH_BP_MODEL_PATH`, .h5)을 쓸 때만: `pip install -r requirements-research.txt` (TensorFlow)
+	- `opencv-python`이 이미 설치된 환경이면 먼저 제거하세요(`pip uninstall opencv-python`). MediaPipe가 쓰는 `opencv-contrib-python`과 충돌합니다.
+	- Linux 서버: MediaPipe용 시스템 라이브러리 필요 (`sudo apt-get install -y libegl1 libgles2`)
 4. 루트 [.env](.env) 설정 확인
 5. `python app.py`
+6. 테스트: `pip install -r requirements-dev.txt` 후 `python -m pytest`
 
 ### Frontend
 1. [frontend](frontend) 이동
 2. `npm install`
-3. `npm start`
+3. `npm start` (Vite 개발 서버, http://localhost:3000, `/api`는 백엔드 5000번으로 프록시)
+4. 배포용 빌드: `npm run build` → `frontend/build`, 미리보기: `npm run preview`
+	- 환경변수는 기존과 같이 `frontend/.env`의 `REACT_APP_*` 사용
 
 ## 4) 환경 변수(.env)
 
@@ -65,11 +71,11 @@ rPPG 기반 비접촉 건강 모니터링(혈압/혈당 참고값) 웹앱입니�
 `경험식 추정 — 연구 모델 미적용`으로 표시됩니다. 연구 모델을 사용하려면:
 
 1. MS-TCN 가중치(`ms_tcn_attention_best_weights.h5` 등)와 커스텀 레이어 모듈
-	(`models/ms_tcn_attention_model.py`)을 확보합니다.
+   (`models/ms_tcn_attention_model.py`)을 확보합니다.
 2. `.env`에 `RESEARCH_BP_MODEL_PATH`로 가중치 경로를 지정하거나, 백엔드 상위에
-	`Yonsei-HCI-LAB-Intern-rPPG-BP-Estimation/` 디렉터리 구조로 배치합니다.
+   `Yonsei-HCI-LAB-Intern-rPPG-BP-Estimation/` 디렉터리 구조로 배치합니다.
 3. 학습 스케일러 통계를 `RESEARCH_SCALER_INFO_PATH`로 지정하고, 학습 샘플링레이트를
-	`RESEARCH_MODEL_FS`로 설정합니다(주파수 정합 리샘플 활성화).
+   `RESEARCH_MODEL_FS`로 설정합니다(주파수 정합 리샘플 활성화).
 
 ### 신호 파이프라인 검증
 
@@ -86,7 +92,7 @@ python backend/tests/test_signal_pipeline.py
 
 가장 쉬운 방법은 **GitHub Actions**입니다:
 - 1‑클릭: GitHub → Actions → **"Deploy (server)"** → *Run workflow*
-- 자동: `main`에 앱 소스(`frontend/src/**`, `backend/**`) 변경 푸시 시 자동 배포
+- `main`에 병합해도 자동 배포되지 않습니다. 처음 배포하기 전에 서버 준비 사항을 확인하세요.
 - 워크플로우: [.github/workflows/deploy.yml](.github/workflows/deploy.yml) · 수동 스크립트: [scripts/deploy.sh](scripts/deploy.sh)
 
 전체 절차·필요 Secrets·롤백·연구 모델 활성화는 **[docs/DEPLOY.md](docs/DEPLOY.md)** 참고.
@@ -124,23 +130,22 @@ python backend/tests/test_signal_pipeline.py
 	- 주기: 매주 월요일
 - 기본 CI 점검
 	- [.github/workflows/ci-maintenance.yml](.github/workflows/ci-maintenance.yml)
-	- Frontend: `npm install --legacy-peer-deps` + `npm run build` + `npm audit(고위험, prod)`
-	- Backend: `requirements.txt` 해석(dry-run) + `app.py` 문법 점검
-- 운영 서버 배포(수동 1‑클릭 / main 푸시 자동)
+	- Frontend: `npm ci` + `npm run build` + `npm audit`(고위험)
+	- Backend: Windows/Ubuntu × Python 3.12에서 `pytest` (API 전체 + 얼굴 이미지 기반 측정 파이프라인)
+	- E2E: 프로덕션 빌드 + 실제 백엔드 + 가짜 카메라(얼굴 영상)로 측정→요약 차트→생활관리 스모크 테스트
+- 운영 서버 배포(수동 1‑클릭만)
 	- [.github/workflows/deploy.yml](.github/workflows/deploy.yml) — SSH 소스 동기화 + `docker compose` 재빌드 + health 체크
 	- 상세: [docs/DEPLOY.md](docs/DEPLOY.md)
-- 브라우저 호환 DB 자동 갱신(PR 생성)
-	- [.github/workflows/browserslist-update.yml](.github/workflows/browserslist-update.yml)
-	- `caniuse-lite`(Browserslist DB) 주간 업데이트
 - Dependabot PR 자동 병합
 	- [.github/workflows/dependabot-auto-merge.yml](.github/workflows/dependabot-auto-merge.yml)
-	- 조건: CI 통과 시 `patch/minor/major` 자동 squash merge
+	- patch/minor: 생태계별 그룹 PR로 묶어 CI 통과 시 자동 squash merge
+	- major: `major-update` 라벨을 달고 수동 검토
 
 ### 운영 루틴
 
 1. 자동 생성된 의존성 PR은 CI 통과 시 자동 병합
 2. 월 1회 릴리즈 브랜치에서 실서버 스모크 테스트
-3. 주요 패키지(`react`, `react-scripts`, `tensorflow`, `flask`)는
+3. 주요 패키지(`react`, `vite`, `mediapipe`, `tensorflow`, `flask`)는
 	 보안 공지(CVE) 발생 시 주간 주기와 무관하게 즉시 업데이트
 
 ### GitHub에서 자동화 활성화 전 확인

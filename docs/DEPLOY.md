@@ -20,18 +20,24 @@
 워크플로우: [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml)
 
 - **수동 1‑클릭**: GitHub → Actions → "Deploy (server)" → *Run workflow*
-- **자동**: `main`에 `frontend/src/**` 또는 `backend/**`(코드) 변경이 푸시되면 자동 실행
-- 하는 일: 앱 소스(`frontend/src`, `frontend/package.json`+lock, 백엔드 python)를 SSH로 동기화 → 프론트 Dockerfile에 `--legacy-peer-deps` 보장(멱등) → `docker compose build frontend backend && up -d` → `/api/health` 확인
-- **하지 않는 일**(인프라는 수동): `backend/Dockerfile`·`requirements.txt`, `docker-compose.yml`, `nginx`/`caddy` 설정은 동기화하지 않습니다. 백엔드 의존성/인프라가 바뀌면 방법 B 또는 서버에서 수동 처리하세요.
+- `main`에 병합해도 자동으로 배포되지 않습니다.
+- 하는 일: 앱 소스(`frontend/src`, `frontend/public`, `frontend/index.html`, `frontend/vite.config.js`, `frontend/package.json`+lock, 백엔드 python)를 SSH로 동기화 → `docker compose build frontend backend && up -d` → `/api/health` 확인
+- **하지 않는 일**(인프라는 수동): `Dockerfile`, `backend/requirements.txt`, `docker-compose.yml`, `nginx`/`caddy` 설정은 동기화하지 않습니다.
 
-> 참고: 프론트가 `react-helmet`을 import 하는데 `package.json`에 빠져 있거나, Docker 빌드의 `npm install`에 `--legacy-peer-deps`가 없으면 `Module not found: react-helmet`로 빌드가 실패합니다. 위 동기화/패치가 이를 자동 처리합니다(서버 `package.json`의 `proxy` 필드는 레포 `package.json`에도 포함되어 보존됨).
+### 배포 전에 서버에서 확인할 것
+
+프론트 빌드 도구(CRA → Vite)와 백엔드 의존성(MediaPipe Tasks, NumPy 2)이 바뀌었습니다. 서버의 이미지가 예전 그대로면 빌드나 실행이 실패합니다. 아래를 맞춘 뒤 실행할 때 `server_ready`를 체크하세요.
+
+- `frontend/Dockerfile`: Node 20.19 이상. `npm ci` 또는 `npm install` 뒤 `npm run build`, 결과 폴더는 그대로 `build/`. `index.html`과 `vite.config.js`도 이미지에 복사해야 합니다.
+- `backend/Dockerfile`: Python 3.12, 시스템 패키지 `libegl1` · `libgles2`
+- `backend/requirements.txt`: 저장소의 파일과 같게. 연구 모델을 쓰면 `requirements-research.txt`도
 
 ### 필요한 Secrets (Settings → Secrets and variables → Actions)
 
 | 이름 | 값 예시 |
 |---|---|
 | `DEPLOY_SSH_KEY` | 서버 접속 개인키(PEM 전체 내용) |
-| `DEPLOY_HOST` | `168.107.10.60` |
+| `DEPLOY_HOST` | `203.0.113.10` (예시 주소) |
 | `DEPLOY_USER` | `ubuntu` |
 | `DEPLOY_APP_DIR` | `/home/ubuntu/Yonsei-HCI-LAB-Intern-rPPG-BP-Estimation/Web/visi-vital` |
 | `HEALTHCHECK_URL` | (선택) `https://yonseihci.kro.kr/api/health` |
@@ -39,19 +45,17 @@
 ```bash
 # gh CLI로 한 번에 등록 (개인키 파일 경로/호스트는 실제 값으로)
 gh secret set DEPLOY_SSH_KEY  < /path/to/ssh-key.key
-gh secret set DEPLOY_HOST     --body "168.107.10.60"
+gh secret set DEPLOY_HOST     --body "<HOST>"
 gh secret set DEPLOY_USER     --body "ubuntu"
 gh secret set DEPLOY_APP_DIR  --body "/home/ubuntu/Yonsei-HCI-LAB-Intern-rPPG-BP-Estimation/Web/visi-vital"
 ```
-
-> 자동 푸시 배포를 끄고 수동(1‑클릭)만 쓰려면 `deploy.yml`의 `push:` 블록을 제거하세요.
 
 ## 3) 배포 방법 B — 수동 스크립트
 
 로컬 클론에서 직접 배포(인프라 변경 포함 시 유용). Git Bash:
 
 ```bash
-KEY=/path/to/ssh-key.key bash scripts/deploy.sh
+KEY=/path/to/ssh-key.key SERVER=ubuntu@<HOST> bash scripts/deploy.sh
 ```
 
 `scripts/deploy.sh`는 앱 소스를 tar로 묶어 scp 업로드 → 서버에서 **적용 전 백업** → 복사 → `docker compose build && up -d` → health 확인까지 수행합니다. (rsync 불필요, Windows 친화적)
@@ -71,7 +75,7 @@ docker compose build frontend backend && docker compose up -d
 
 - 컨테이너 상태: `docker ps` 에서 frontend/backend/caddy 가 `Up`
 - 헬스: `curl -fsS https://yonseihci.kro.kr/api/health` → `{"status":"ok"}`
-- 프론트 번들 해시 변경 확인: `curl -s https://yonseihci.kro.kr/ | grep -o 'main\.[a-z0-9]*\.js'`
+- 프론트 번들 해시 변경 확인: `curl -s https://yonseihci.kro.kr/ | grep -o 'assets/index-[A-Za-z0-9_-]*\.js'`
 - 백엔드 변경은 **컨테이너 재시작 시 적용**(위 `up -d`에 포함)
 
 ## 6) 연구 BP 모델(MS-TCN) 활성화 (선택)
