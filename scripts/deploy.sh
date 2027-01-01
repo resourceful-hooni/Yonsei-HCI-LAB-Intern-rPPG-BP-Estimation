@@ -60,7 +60,7 @@ scp "${SSH_OPTS[@]}" "$STAGE/payload.tgz" "$SERVER:/tmp/vv_deploy/payload.tgz"
 ssh "${SSH_OPTS[@]}" "$SERVER" "tar -xzf /tmp/vv_deploy/payload.tgz -C /tmp/vv_deploy && APP='$APP' bash /tmp/vv_deploy/remote_deploy.sh deploy"
 
 echo ">> checking the public address"
-for i in $(seq 1 12); do
+for _ in $(seq 1 12); do
   if curl -fsS --max-time 10 "$HEALTHCHECK_URL" >/dev/null 2>&1; then echo ">> public health OK"; exit 0; fi
   sleep 5
 done
