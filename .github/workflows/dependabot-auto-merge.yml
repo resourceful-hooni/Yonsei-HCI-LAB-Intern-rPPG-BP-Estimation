@@ -1,7 +1,9 @@
 name: Dependabot Auto Merge
 
 on:
-  pull_request_target:
+  # 공개 저장소에서는 GitHub이 pull_request_target을 기본 차단함(2026-12-07부터 startup_failure).
+  # pull_request + 아래 permissions가 GitHub 공식 문서의 Dependabot 자동화 방식
+  pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
 
 permissions:
